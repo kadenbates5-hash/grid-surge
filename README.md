@@ -86,7 +86,9 @@ grid-surge/
 ├── server/
 │   ├── index.ts            # Express entrypoint
 │   ├── routes.ts           # All API routes
-│   ├── storage.ts          # In-memory MemStorage
+│   ├── storage.ts          # Storage — Postgres (DbStorage) if DATABASE_URL is set, else in-memory
+│   ├── dbStorage.ts        # Drizzle/Postgres-backed storage implementation
+│   ├── session.ts          # Session middleware (Postgres-backed store when DATABASE_URL is set)
 │   └── vite.ts             # Dev server integration
 ├── shared/
 │   └── schema.ts           # Types, power-up defs, DB schema
@@ -99,8 +101,15 @@ grid-surge/
 
 | Variable | Default | Description |
 |---|---|---|
+| `DATABASE_URL` | _(none)_ | Postgres connection string. **Required for any deployment where the server runs as stateless serverless functions** (e.g. Vercel) — without it, accounts and sessions live only in that invocation's process memory and don't survive between requests, so registration and login stop working as soon as a different instance handles the next request. Without `DATABASE_URL` the app falls back to in-memory storage, which is fine for local dev but never for production. |
+| `SESSION_SECRET` | `gridsurge_secret_kjb_2026` | Session cookie signing secret — change in production |
 | `JWT_SECRET` | `gridsurge_secret_kjb_2026` | JWT signing secret — change in production |
 | `NODE_ENV` | `development` | Set to `production` for prod builds |
+
+To set up a database:
+1. Provision a Postgres database (e.g. [Vercel Postgres](https://vercel.com/docs/storage/vercel-postgres), [Neon](https://neon.tech), or [Supabase](https://supabase.com)) and copy its connection string.
+2. Set `DATABASE_URL` in your environment (locally as a shell env var, or in the Vercel project's Environment Variables).
+3. Run `npm run db:push` to create the tables.
 
 ---
 

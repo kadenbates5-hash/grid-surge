@@ -1,11 +1,8 @@
 import express, { type Request, Response, NextFunction } from "express";
-import session from "express-session";
-import MemoryStoreFactory from "memorystore";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
-
-const MemoryStore = MemoryStoreFactory(session);
+import { createSessionMiddleware } from "./session";
 
 const app = express();
 const httpServer = createServer(app);
@@ -27,18 +24,7 @@ app.use(
 app.use(express.urlencoded({ extended: false }));
 
 // Session middleware -- persists login across page refreshes
-app.use(session({
-  secret: process.env.SESSION_SECRET || "gridsurge_session_kjb_2026",
-  resave: false,
-  saveUninitialized: false,
-  store: new MemoryStore({ checkPeriod: 86400000 }),
-  cookie: {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-    maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
-  },
-}));
+app.use(createSessionMiddleware());
 
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {

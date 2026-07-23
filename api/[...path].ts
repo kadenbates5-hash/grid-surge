@@ -2,13 +2,10 @@
 // This handles ALL /api/* routes through Express
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import express, { type Request, Response, NextFunction } from "express";
-import session from "express-session";
-import MemoryStoreFactory from "memorystore";
 import { registerRoutes } from "../server/routes.js";
 import { serveStatic } from "../server/static.js";
 import { createServer } from "http";
-
-const MemoryStore = MemoryStoreFactory(session);
+import { createSessionMiddleware } from "../server/session.js";
 
 // Global app instance that persists across requests
 let app: express.Application | null = null;
@@ -52,18 +49,7 @@ async function initializeApp(): Promise<express.Application> {
     app.use(express.urlencoded({ extended: false }));
 
     // Session middleware
-    app.use(session({
-      secret: process.env.JWT_SECRET || process.env.SESSION_SECRET || "gridsurge_secret_kjb_2026",
-      resave: false,
-      saveUninitialized: false,
-      store: new MemoryStore({ checkPeriod: 86400000 }),
-      cookie: {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-        maxAge: 30 * 24 * 60 * 60 * 1000,
-      },
-    }));
+    app.use(createSessionMiddleware());
 
     // Logging middleware
     app.use((req, res, next) => {

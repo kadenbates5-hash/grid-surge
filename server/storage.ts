@@ -1,31 +1,13 @@
-import { users, leaderboard, friendRequests, type User, type LeaderboardEntry, type FriendRequest, type PowerUpKey } from "@shared/schema";
+import { type User, type LeaderboardEntry, type FriendRequest } from "@shared/schema";
 import { randomBytes } from "crypto";
+import { hasDatabase } from "./db";
+import { DbStorage } from "./dbStorage";
+import type { IStorage } from "./storageTypes";
+
+export type { IStorage } from "./storageTypes";
 
 function genFriendId(): string {
   return randomBytes(3).toString("hex").toUpperCase(); // e.g. "A3F9B1"
-}
-
-export interface IStorage {
-  // Users
-  createUser(data: { username: string; email: string; passwordHash: string }): Promise<User>;
-  getUserById(id: number): Promise<User | undefined>;
-  getUserByEmail(email: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  getUserByFriendId(friendId: string): Promise<User | undefined>;
-  getUserByRememberToken(token: string): Promise<User | undefined>;
-  updateUser(id: number, updates: Partial<User>): Promise<User>;
-
-  // Leaderboard
-  addScore(entry: { name: string; score: number; level: number; userId?: number }): Promise<LeaderboardEntry>;
-  getTopScores(limit?: number): Promise<LeaderboardEntry[]>;
-  getRank(score: number): Promise<number>;
-
-  // Friends
-  sendFriendRequest(fromId: number, toId: number): Promise<FriendRequest>;
-  respondFriendRequest(requestId: number, status: "accepted" | "rejected"): Promise<FriendRequest>;
-  getFriendRequests(userId: number): Promise<(FriendRequest & { fromUser: Partial<User>; toUser: Partial<User> })[]>;
-  getFriends(userId: number): Promise<Partial<User>[]>;
-  areFriends(a: number, b: number): Promise<boolean>;
 }
 
 export class MemStorage implements IStorage {
@@ -122,4 +104,7 @@ export class MemStorage implements IStorage {
   }
 }
 
-export const storage = new MemStorage();
+// Persist to Postgres whenever DATABASE_URL is configured (required for any deployment where
+// the server runs as stateless serverless functions — in-memory storage does not survive
+// between invocations there). Falls back to in-memory storage for local dev without a database.
+export const storage: IStorage = hasDatabase ? new DbStorage() : new MemStorage();
