@@ -24,6 +24,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isGuest, setIsGuest] = useState(false);
 
   const refreshUser = useCallback(async () => {
+    // Guest sessions have no server-side account to refresh from
+    if (localStorage.getItem(GUEST_USER_KEY)) return;
     try {
       const res = await apiRequest("GET", "/api/auth/me");
       if (res.ok) setUser(await res.json());
@@ -97,9 +99,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       id: 0,
       username: 'Guest',
       email: 'guest@gridsurge.com',
-      credits:5000,
-      winnings: 0,
-      isGuest: true
+      friendId: 'GUEST0',
+      level: 1,
+      xp: 0,
+      coins: 500,
+      highScore: 0,
+      totalGames: 0,
+      totalScore: 0,
+      inventory: {},
+      createdAt: new Date(),
+      isGuest: true,
     };
     localStorage.setItem(GUEST_USER_KEY, JSON.stringify(guestUser));
     setUser(guestUser);

@@ -88,6 +88,23 @@ function randPiece():Piece { const s=SHAPES[Math.floor(Math.random()*SHAPES.leng
 function canPlace(cells:number[][],row:number,col:number):boolean {
   for(const[dr,dc] of cells){const r=row+dr,c=col+dc; if(r<0||r>=ROWS||c<0||c>=COLS||_grid[r][c].filled) return false;} return true;
 }
+function canPlaceAnywhere(cells:number[][]):boolean {
+  for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) if(canPlace(cells,r,c)) return true;
+  return false;
+}
+// Swaps in a piece that's guaranteed to fit somewhere on the board, if the dealt hand has none.
+// Keeps hands random overall — only intervenes on the unlucky "every piece is dead on arrival" case.
+function ensurePlayableTray(pieces:Piece[]):Piece[] {
+  const open=pieces.map((p,i)=>({p,i})).filter(({p})=>!p.placed);
+  if(!open.length||open.some(({p})=>canPlaceAnywhere(p.cells))) return pieces;
+  const fits=SHAPES.filter(s=>canPlaceAnywhere(s.cells));
+  if(fits.length){
+    const s=fits[Math.floor(Math.random()*fits.length)];
+    pieces[open[0].i]={cells:s.cells,color:PIECE_COLORS[s.color],placed:false};
+  }
+  return pieces;
+}
+function dealPieces():Piece[] { return ensurePlayableTray([randPiece(),randPiece(),randPiece()]); }
 
 function rr(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,r:number){
   ctx.beginPath();ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);
@@ -141,6 +158,10 @@ export default function GameTab({ onLoginClick }:{onLoginClick:()=>void}) {
   const ghostRef=useRef<HTMLCanvasElement|null>(null);
   const xpRef=useRef(0), levelRef=useRef(1);
   const invRef=useRef<Record<string,number>>({});
+  // doSurge/checkGameOver are memoized once with empty deps (called from the raf loop / event
+  // handlers), so they must never call endGame directly — that would permanently bake in
+  // whichever `user` was in scope on first render. Route through a ref that's always current.
+  const endGameRef=useRef<()=>void>(()=>{});
 
   useEffect(()=>{
     if(user){
@@ -327,7 +348,7 @@ export default function GameTab({ onLoginClick }:{onLoginClick:()=>void}) {
       if(b===0) for(let c=0;c<COLS;c++) _grid[ROWS-1][c]={filled:false,color:null,surge:false,power:null};
       addScore(250);showToast("💥 BOMB!","#fb923c");showFlash("#fb923c18");
     } else if(type==="refresh"){
-      const np=trayRef.current.map(p=>p.placed?p:randPiece());trayRef.current=np;setTrayPieces([...np]);
+      const np=ensurePlayableTray(trayRef.current.map(p=>p.placed?p:randPiece()));trayRef.current=np;setTrayPieces([...np]);
       showToast("🔀 REFRESH!","#a78bfa");showFlash("#a78bfa18");
     } else if(type==="clearRow"){
       let cleared=false;
@@ -389,6 +410,9 @@ export default function GameTab({ onLoginClick }:{onLoginClick:()=>void}) {
   },[addScore,triggerPower,spawnScorePop]);
 
   const doSurge=useCallback(()=>{
+    // Check BEFORE shifting: if the top row already has a block, the surge would push it off
+    // the grid unnoticed. That's the real overflow condition, not whatever ends up in row 0 after.
+    for(let c=0;c<COLS;c++) if(_grid[0][c].filled){endGameRef.current();return;}
     for(let r=0;r<ROWS-1;r++) for(let c=0;c<COLS;c++) _grid[r][c]={..._grid[r+1][c]};
     const gaps=2+Math.floor(Math.random()*3);
     const pool=Array.from({length:COLS},(_,i)=>i),gapArr:number[]=[];
@@ -399,7 +423,8 @@ export default function GameTab({ onLoginClick }:{onLoginClick:()=>void}) {
       if(gapArr.includes(c))_grid[ROWS-1][c]={filled:false,color:null,surge:false,power:null};
       else{const ip=c===pCol;_grid[ROWS-1][c]={filled:true,color:ip?"#fff":"#ef4444",surge:true,power:ip?POWER_TYPES[Math.floor(Math.random()*POWER_TYPES.length)]:null};}
     }
-    for(let c=0;c<COLS;c++) if(_grid[0][c].filled){endGame();return;}
+    // Ramp difficulty: surge fires a bit faster as the score climbs, floor at 9s.
+    _surgeDelay=Math.max(9000,BASE_SURGE-Math.floor(scoreRef.current/1500)*400);
   },[]);
 
   const placePiece=useCallback((piece:Piece,row:number,col:number)=>{
@@ -410,8 +435,8 @@ export default function GameTab({ onLoginClick }:{onLoginClick:()=>void}) {
 
   const checkGameOver=useCallback(()=>{
     const av=trayRef.current.filter(p=>!p.placed);if(!av.length)return;
-    const ok=av.some(p=>{for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) if(canPlace(p.cells,r,c))return true;return false;});
-    if(!ok) endGame();
+    const ok=av.some(p=>canPlaceAnywhere(p.cells));
+    if(!ok) endGameRef.current();
   },[]);
 
   const endGame=useCallback(async()=>{
@@ -425,6 +450,7 @@ export default function GameTab({ onLoginClick }:{onLoginClick:()=>void}) {
     }
     setTimeout(()=>setGameState("gameover"),300);
   },[user,refreshUser,spawnCoinPop]);
+  endGameRef.current=endGame;
 
   const gameLoop=useCallback((ts:number)=>{
     if(stateRef.current!=="playing")return;
@@ -445,7 +471,7 @@ export default function GameTab({ onLoginClick }:{onLoginClick:()=>void}) {
     setScore(0);setCombo(0);setMultiplier(1);setSurgeProgress(0);setSurgeFrozen(false);
     dragRef.current=null;setDragState(null);
     ghostRef.current&&ghostRef.current.remove();ghostRef.current=null;
-    const pieces=[randPiece(),randPiece(),randPiece()];trayRef.current=pieces;setTrayPieces([...pieces]);
+    const pieces=dealPieces();trayRef.current=pieces;setTrayPieces([...pieces]);
     stateRef.current="playing";setGameState("playing");cancelAnimationFrame(animRef.current);
     setTimeout(()=>{resizeCanvases();lastTsRef.current=performance.now();animRef.current=requestAnimationFrame(gameLoop);},50);
   },[resizeCanvases,gameLoop,user]);
@@ -504,7 +530,7 @@ export default function GameTab({ onLoginClick }:{onLoginClick:()=>void}) {
     if(piece&&drag.valid&&drag.gridR>-99){
       piece.placed=true;placePiece(piece,drag.gridR,drag.gridC);
       const allPlaced=trayRef.current.every(p=>p.placed);
-      if(allPlaced){const np=[randPiece(),randPiece(),randPiece()];trayRef.current=np;setTrayPieces([...np]);_multiplier=Math.min(_multiplier+1,8);_multTimer=MULT_DECAY;setMultiplier(Math.round(_multiplier*10)/10);addScore(75);}
+      if(allPlaced){const np=dealPieces();trayRef.current=np;setTrayPieces([...np]);_multiplier=Math.min(_multiplier+1,8);_multTimer=MULT_DECAY;setMultiplier(Math.round(_multiplier*10)/10);addScore(75);}
       else setTrayPieces([...trayRef.current]);
       checkGameOver();
     }
